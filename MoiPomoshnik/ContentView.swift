@@ -100,11 +100,28 @@ struct ContentView: View {
         NavigationStack {
             ZStack { GlassBackdrop(); ScrollView {
                 VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "calendar.badge.clock").font(.title2).foregroundStyle(paleBlue)
+                            .frame(width: 46, height: 46).background(blue.opacity(0.20), in: RoundedRectangle(cornerRadius: 15))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Твой недельный план").font(.headline).foregroundStyle(.white)
+                            Text("Все дела с напоминаниями в конце занятия").font(.caption).foregroundStyle(.white.opacity(0.58))
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(blue.opacity(0.28), lineWidth: 1))
                     ForEach(store.schedule.sorted { $0.startHour * 60 + $0.startMinute < $1.startHour * 60 + $1.startMinute }) { item in
                         Button { editingItem = item } label: {
                             HStack(spacing: 13) {
                                 Image(systemName: item.category.symbol).font(.title2).foregroundStyle(paleBlue).frame(width: 42, height: 42).background(blue.opacity(0.18), in: RoundedRectangle(cornerRadius: 13))
-                                VStack(alignment: .leading, spacing: 5) { Text(item.title).font(.headline).foregroundStyle(.white); Text("\(item.startLabel)–\(item.endLabel) · \(item.category.rawValue)").font(.caption).foregroundStyle(.white.opacity(0.6)); Text(weekdayNames(item.weekdays)).font(.caption2).foregroundStyle(paleBlue) }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(item.title).font(.headline).foregroundStyle(.white)
+                                    Text("\(item.startLabel)–\(item.endLabel) · \(item.category.rawValue)").font(.caption).foregroundStyle(.white.opacity(0.62))
+                                    Text(weekdayNames(item.weekdays)).font(.caption2).foregroundStyle(paleBlue)
+                                    Label(item.needsRating ? "Напоминание об оценке" : "Напоминание о выполнении", systemImage: item.needsRating ? "star.circle.fill" : "bell.badge.fill")
+                                        .font(.caption2.weight(.semibold)).foregroundStyle(item.needsRating ? paleBlue : Color.cyan)
+                                }
                                 Spacer(); Image(systemName: "chevron.right").foregroundStyle(.white.opacity(0.35))
                             }.padding(14).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 17)).overlay(RoundedRectangle(cornerRadius: 17).stroke(Color.white.opacity(0.12), lineWidth: 1))
                         }.buttonStyle(.plain)
@@ -137,6 +154,10 @@ struct ContentView: View {
     private var settings: some View {
         NavigationStack {
             ZStack { GlassBackdrop(); Form {
+                Section("Уведомления о делах") {
+                    Label("Напоминание в конце каждого занятия", systemImage: "bell.badge.fill")
+                    Text("Если включена оценка — попросим оценить занятие. Если оценка не нужна — напомним отметить дело выполненным. Уведомления приходят в установленное время окончания.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Напоминание об отбое") {
                     DatePicker("Время отбоя", selection: Binding(get: { Calendar.current.date(from: DateComponents(hour: store.bedtimeHour, minute: store.bedtimeMinute)) ?? Date() }, set: { store.bedtimeHour = Calendar.current.component(.hour, from: $0); store.bedtimeMinute = Calendar.current.component(.minute, from: $0) }), displayedComponents: .hourAndMinute)
                     Text("В выбранное время iPhone пришлёт уведомление, что пора заканчивать дела и ложиться спать.").font(.caption).foregroundStyle(.secondary)
@@ -201,11 +222,15 @@ struct ScheduleEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Label(needsRating ? "Напомнить об оценке" : "Напомнить о выполнении", systemImage: "bell.badge.fill")
+                        .foregroundStyle(paleBlue)
+                }
                 Section("Занятие") {
                     TextField("Например, школа", text: $title)
                     Picker("Что это?", selection: $category) { ForEach(TaskCategory.allCases) { Text($0.rawValue).tag($0) } }
                     Toggle("После занятия нужна оценка", isOn: $needsRating)
-                    Text(needsRating ? "После окончания придёт уведомление с просьбой оценить занятие от 1 до 10." : "Это обычная задача: достаточно отметить её выполненной.").font(.caption).foregroundStyle(.secondary)
+                    Text(needsRating ? "В конце занятия придёт напоминание поставить оценку от 1 до 10." : "В конце занятия придёт отдельное напоминание, чтобы ты не забыл отметить дело выполненным.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Дни недели") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {

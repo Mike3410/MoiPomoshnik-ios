@@ -62,11 +62,11 @@ struct SessionRecord: Codable, Identifiable {
 
 @MainActor
 final class AppStore: ObservableObject {
-    @Published var schedule: [ScheduleItem] = [] { didSet { persist(); NotificationManager.shared.refresh(schedule: schedule, bedtimeHour: bedtimeHour, bedtimeMinute: bedtimeMinute) } }
-    @Published var records: [String: SessionRecord] = [:] { didSet { persist() } }
+    @Published var schedule: [ScheduleItem] = [] { didSet { persist(); refreshNotifications() } }
+    @Published var records: [String: SessionRecord] = [:] { didSet { persist(); refreshNotifications() } }
     @Published var totalXP: Int = 0 { didSet { UserDefaults.standard.set(totalXP, forKey: "totalXP_v2") } }
-    @Published var bedtimeHour: Int = 22 { didSet { saveBedtime(); NotificationManager.shared.refresh(schedule: schedule, bedtimeHour: bedtimeHour, bedtimeMinute: bedtimeMinute) } }
-    @Published var bedtimeMinute: Int = 30 { didSet { saveBedtime(); NotificationManager.shared.refresh(schedule: schedule, bedtimeHour: bedtimeHour, bedtimeMinute: bedtimeMinute) } }
+    @Published var bedtimeHour: Int = 22 { didSet { saveBedtime(); refreshNotifications() } }
+    @Published var bedtimeMinute: Int = 30 { didSet { saveBedtime(); refreshNotifications() } }
     @Published private(set) var maxStreak: Int = 0
 
     private let calendar = Calendar.current
@@ -116,14 +116,22 @@ final class AppStore: ObservableObject {
             let gameXP = item.category == .game ? (goals + assists) * 25 : 0
             totalXP += item.category.baseXP + ratingXP + gameXP
         }
-        records[key] = SessionRecord(occurrenceKey: key, itemID: item.id, dateKey: dateFormatter.string(from: Date()), title: item.title, category: item.category, completed: true, rating: rating, goals: goals, assists: assists)
+        var updatedRecords = records
+        updatedRecords[key] = SessionRecord(occurrenceKey: key, itemID: item.id, dateKey: dateFormatter.string(from: Date()), title: item.title, category: item.category, completed: true, rating: rating, goals: goals, assists: assists)
+        records = updatedRecords
+        // Persist explicitly after replacing the dictionary. This makes the completion durable
+        // immediately, even if iOS suspends the app as soon as the sheet is dismissed.
+        persist()
         updateMaxStreak()
     }
     func undo(_ item: ScheduleItem) {
         let key = occurrenceKey(item, date: Date())
         if let old = records[key], old.completed {
             totalXP = max(0, totalXP - item.category.baseXP - (old.rating ?? 0) * 3 - (old.category == .game ? (old.goals + old.assists) * 25 : 0))
-            records.removeValue(forKey: key)
+            var updatedRecords = records
+            updatedRecords.removeValue(forKey: key)
+            records = updatedRecords
+            persist()
         }
     }
     func historyRecords() -> [SessionRecord] { records.values.sorted { $0.dateKey > $1.dateKey } }
@@ -147,9 +155,27 @@ final class AppStore: ObservableObject {
         return count
     }
     private func updateMaxStreak() { let current = calculateStreak(); if current > maxStreak { maxStreak = current; UserDefaults.standard.set(current, forKey: "maxStreak_v2") } }
+    func saveNow() {
+        persist()
+        UserDefaults.standard.set(totalXP, forKey: "totalXP_v2")
+        saveBedtime()
+        UserDefaults.standard.synchronize()
+    }
+
     private func persist() {
-        if let data = try? JSONEncoder().encode(schedule) { UserDefaults.standard.set(data, forKey: "weeklySchedule_v2") }
-        if let data = try? JSONEncoder().encode(records) { UserDefaults.standard.set(data, forKey: "sessionRecords_v2") }
+        let defaults = UserDefaults.standard
+        do {
+            let scheduleData = try JSONEncoder().encode(schedule)
+            let recordsData = try JSONEncoder().encode(records)
+            defaults.set(scheduleData, forKey: "weeklySchedule_v2")
+            defaults.set(recordsData, forKey: "sessionRecords_v2")
+        } catch {
+            // Keep the in-memory state intact; a later saveNow() will retry persistence.
+            print("Не удалось сохранить данные приложения: \(error)")
+        }
+    }
+    private func refreshNotifications() {
+        NotificationManager.shared.refresh(schedule: schedule, records: records, bedtimeHour: bedtimeHour, bedtimeMinute: bedtimeMinute)
     }
     private func saveBedtime() { UserDefaults.standard.set(bedtimeHour, forKey: "bedtimeHour_v2"); UserDefaults.standard.set(bedtimeMinute, forKey: "bedtimeMinute_v2") }
 }
